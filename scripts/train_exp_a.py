@@ -28,6 +28,7 @@ def arguments():
     parser.add_argument("--config", type=Path, default=ROOT / "configs/exp_a.yml")
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--microbatch-size", type=int)
+    parser.add_argument("--gpu-name", choices=("RTX 3060", "RTX 5070 Ti"), default="RTX 3060")
     return parser.parse_args()
 
 
@@ -202,8 +203,8 @@ def main():
     if torch.cuda.device_count() != 1:
         raise RuntimeError(f"Expected exactly one visible CUDA device, found {torch.cuda.device_count()}")
     device_name = torch.cuda.get_device_name(0)
-    if "RTX 3060" not in device_name:
-        raise RuntimeError(f"Expected a visible RTX 3060, found {device_name}")
+    if args.gpu_name not in device_name:
+        raise RuntimeError(f"Expected one visible {args.gpu_name}, found {device_name}")
     free_bytes, total_bytes = torch.cuda.mem_get_info(0)
     if free_bytes < int(0.5 * 1024 ** 3):
         raise RuntimeError(f"Insufficient observed CUDA free headroom: {free_bytes} bytes")
@@ -239,6 +240,8 @@ def main():
                 "dataset_resolved_sha256": dataset.dataset_sha256,
                 "config_sha256": digest(args.config), "seed": config["seed"], "batch_size": config["batch_size"],
                 "microbatch_size": config["microbatch_size"], "size": config["size"], "epochs": config["epochs"]}
+    if args.gpu_name != "RTX 3060":
+        identity["gpu_name"] = device_name
     args.output.mkdir(parents=True, exist_ok=True)
     checkpoint_path = args.output / "last.pth"
     start_epoch, start_index, updates_done = 0, 0, 0
