@@ -7,10 +7,12 @@ __pycache__/
 .env
 .env.*
 .DS_Store
+.tmp/
 weights/
 datasets/
 outputs/
 *.pt
 *.pth
+*.safetensors
 *.onnx
 *.engine
