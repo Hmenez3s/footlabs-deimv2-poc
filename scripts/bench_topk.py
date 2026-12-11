@@ -24,6 +24,7 @@ def arguments():
     parser.add_argument("--warmup", type=int, default=20)
     parser.add_argument("--iterations", type=int, default=100)
     parser.add_argument("--max-batch", type=int, default=32)
+    parser.add_argument("--resume", type=Path, help="Reuse completed cases from a prior full benchmark.")
     return parser.parse_args()
 
 
@@ -34,6 +35,8 @@ def validate_args(args):
         raise ValueError("--batches must contain positive integers")
     if args.warmup < 0 or args.iterations < 1 or args.max_batch < 1:
         raise ValueError("warmup must be nonnegative and iterations/max-batch positive")
+    if args.resume is not None and args.mode != "full":
+        raise ValueError("--resume is only supported in full mode")
     if args.output.exists():
         raise FileExistsError(f"output must be a new file: {args.output}")
     if not args.weights.is_file():
@@ -213,6 +216,30 @@ def full_trial(torch, variant, size, batch, training, warmup, iterations):
         del images, targets
 
 
+def case_key(case):
+    return tuple(case[field] for field in ("variant", "size", "queries", "inputsK"))
+
+def completed_cases(source, result):
+    metadata = ("mode", "inputs", "runtime", "device")
+    if any(source[field] != result[field] for field in metadata):
+        raise ValueError("Resume run inputs and GPU runtime must match")
+    if source["memory_policy"]["max_reserved_bytes_exclusive"] != MEMORY_LIMIT_BYTES:
+        raise ValueError("Resume run has a different reserved memory threshold")
+    inference = {case_key(row) for row in source["cases"] if row["mode"] == "inference"}
+    timed = {case_key(row) for row in source["cases"] if row["mode"] == "train_throughput"}
+    keys = inference & timed
+    return keys, [row for row in source["cases"] if case_key(row) in keys]
+
+def captured_training_trial(torch, variant, size, batch, warmup, iterations):
+    try:
+        return full_trial(torch, variant, size, batch, True, warmup, iterations)
+    except RuntimeError as error:
+        if is_oom(error, torch):
+            return {"status": "oom", "detail": str(error)}
+        if is_kernel_limit(error):
+            return {"status": "unsupported_kernel", "detail": str(error)}
+        raise
+
 def main():
     args = arguments()
     validate_args(args)
@@ -242,6 +269,12 @@ def main():
                           "allocator_cap_bytes": allocator_cap, "initial_free_bytes": free_memory},
         "cases": [],
     }
+    preserved = set()
+    if args.resume is not None:
+        previous = json.loads(args.resume.read_text(encoding="utf-8"))
+        preserved, result["cases"] = completed_cases(previous, result)
+        result["resume"] = {"source_sha256": hashlib.sha256(args.resume.read_bytes()).hexdigest(),
+                            "preserved_cases": len(preserved), "original_memory_policy": previous["memory_policy"]}
     write_result(args.output, result)
 
     def record(case):
@@ -277,6 +310,8 @@ def main():
                 record({"variant": "baseline", "queries": 300, "inputsK": None, "size": size,
                         "mode": "full", "status": "skipped", "reason": "FP32 baseline is scoped to sizes 896 and 1024."})
             for name, queries, k, precision, backend in settings:
+                if (name, size, queries, k) in preserved:
+                    continue
                 variant = build_variant(name, size=size, weights=args.weights, queries=queries, precision=precision, backend=backend, **({"k": k} if k is not None else {}))
                 variant.model.to("cuda")
                 variant.criterion.to("cuda")
@@ -298,15 +333,7 @@ def main():
                 trials = {}
                 upper = args.max_batch
                 while candidate <= upper:
-                    try:
-                        trial = full_trial(torch, variant, size, candidate, True, 0, 1)
-                    except Exception as error:
-                        if is_oom(error, torch):
-                            trial = {"status": "oom", "detail": str(error)}
-                        elif is_kernel_limit(error):
-                            trial = {"status": "unsupported_kernel", "detail": str(error)}
-                        else:
-                            raise
+                    trial = captured_training_trial(torch, variant, size, candidate, 0, 1)
                     trials[candidate] = trial
                     record({"variant": name, "queries": queries, "inputsK": k, "size": size,
                             "mode": "train_batch_search", "candidate_batch": candidate, **trial})
@@ -320,15 +347,7 @@ def main():
                 left, right = low + 1, high - 1
                 while left <= right:
                     middle = (left + right) // 2
-                    try:
-                        trial = full_trial(torch, variant, size, middle, True, 0, 1)
-                    except Exception as error:
-                        if is_oom(error, torch):
-                            trial = {"status": "oom", "detail": str(error)}
-                        elif is_kernel_limit(error):
-                            trial = {"status": "unsupported_kernel", "detail": str(error)}
-                        else:
-                            raise
+                    trial = captured_training_trial(torch, variant, size, middle, 0, 1)
                     trials[middle] = trial
                     record({"variant": name, "queries": queries, "inputsK": k, "size": size,
                             "mode": "train_batch_search", "candidate_batch": middle, **trial})
@@ -336,11 +355,16 @@ def main():
                         low, left = middle, middle + 1
                     else:
                         right = middle - 1
-                if low:
-                    record({"variant": name, "queries": queries, "inputsK": k, "size": size,
-                            "mode": "train_throughput", "candidate_batch": low,
-                            "is_lower_bound": low == args.max_batch,
-                            **full_trial(torch, variant, size, low, True, 1, 3)})
+                identity = {"variant": name, "queries": queries, "inputsK": k, "size": size}
+                terminal_trial = trials[1]
+                while low:
+                    terminal_trial = captured_training_trial(torch, variant, size, low, 1, 3)
+                    if terminal_trial["status"] == "ok":
+                        break
+                    record({**identity, "mode": "train_repeat_failed", "candidate_batch": low, **terminal_trial})
+                    low -= 1
+                record({**identity, "mode": "train_throughput", "candidate_batch": low,
+                        "is_lower_bound": low == args.max_batch, **terminal_trial})
                 del variant
     result["status"] = "complete"
     result["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
