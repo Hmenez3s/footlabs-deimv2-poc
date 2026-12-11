@@ -1,5 +1,9 @@
 # DEIMv2-S para bola: benchmark comparativo na RTX 3060
 
+Registro histórico do ensaio com ViTDet. O Nível 2 de janelas locais foi
+retirado da implementação ativa. Para reproduzir essa variante e os comandos
+abaixo, use o checkout `b05e27270f33892145e4c6b95fcb5a708ba4ad5d`.
+
 ## Ambiente e protocolo
 
 - Host `dense`, Windows 11 Pro x64, RTX 3060 12 GiB (apenas esta GPU visível), driver `610.88`; CUDA anunciada pelo driver `13.3`; runtime PyTorch `2.10.0+cu130`, CUDA `13.0`, cuDNN `91200`. Python 3.12.10, `venv` dedicado e `uv 0.11.3`. Na auditoria inicial, `D:` tinha 255,3 GiB livres e `C:` 55,1 GiB. O checkout está em `D:\footlabs-deimv2-poc`.
