@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.env
+.env.*
+.DS_Store
+weights/
+datasets/
+outputs/
+*.pt
+*.pth
+*.onnx
+*.engine
