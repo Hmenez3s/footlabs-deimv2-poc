@@ -1,0 +1,12 @@
+__include__: [baseline.yml]
+
+poc:
+  precision: bf16
+  backend: efficient
+  checkpointing: true
+
+DEIMTransformer:
+  num_queries: 25
+
+PostProcessor:
+  num_top_queries: 25

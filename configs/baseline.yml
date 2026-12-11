@@ -1,0 +1,19 @@
+__include__: [../deimv2/configs/deimv2/deimv2_dinov3_s_coco.yml]
+
+num_classes: 1
+remap_mscoco_category: false
+eval_spatial_size: [640, 640]
+
+poc:
+  precision: fp32
+  backend: default
+  checkpointing: false
+  window_size: null
+DEIMTransformer:
+  num_queries: 300
+
+PostProcessor:
+  num_top_queries: 300
+
+DINOv3STAs:
+  weights_path: null
