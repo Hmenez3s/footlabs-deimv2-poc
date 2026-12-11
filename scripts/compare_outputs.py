@@ -16,7 +16,6 @@ CASES = (
     ('level1-control', 'level1', 300, 'fp32'),
     ('level1-300', 'level1', 300, 'bf16'),
     ('level1-25', 'level1', 25, 'bf16'),
-    ('level2-25', 'level2', 25, 'bf16'),
 )
 SIZES = (640, 896, 1024)
 
@@ -75,11 +74,13 @@ def draw_comparison(image, predictions, metadata, output):
     width, height = preview.size
     sx, sy = width / image.width, height / image.height
     gap, header = 8, 22
-    sheet = Image.new('RGB', (width * 2 + gap, (height + header + gap) * 2), '#15171a')
+    names = ['baseline', 'level1-300', 'level1-25']
+    columns = 2
+    rows = (len(names) + columns - 1) // columns
+    sheet = Image.new('RGB', (width * columns + gap, (height + header + gap) * rows), '#15171a')
     draw = ImageDraw.Draw(sheet)
-    names = ['baseline', 'level1-300', 'level1-25', 'level2-25']
     for i, name in enumerate(names):
-        x, y = (i % 2) * (width + gap), (i // 2) * (height + header + gap)
+        x, y = (i % columns) * (width + gap), (i // columns) * (height + header + gap)
         data = predictions[name]
         info = metadata[name]
         sheet.paste(preview, (x, y + header))

@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = {
     "baseline": ROOT / "configs" / "baseline.yml",
     "level1": ROOT / "configs" / "level1.yml",
-    "level2": ROOT / "configs" / "level2.yml",
+    "topk": ROOT / "configs" / "topk.yml",
 }
-SIZES = {640, 896, 1024}
+SIZES = {640, 896, 1024, 2048}
 PRECISIONS = {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}
 SPORTS_BALL_COCO_LABEL = 32
 DERIVED_CHECKPOINT_KEYS = {"decoder.up", "decoder.reg_scale"}
@@ -118,6 +118,8 @@ def build_variant(
     queries: int | None = None,
     precision: str | None = None,
     backend: str | None = None,
+    k: int | None = None,
+    router_mode: str = "zeroshot",
 ) -> ModelVariant:
     if variant not in CONFIGS:
         raise ValueError(f"Unknown variant: {variant}")
@@ -125,6 +127,8 @@ def build_variant(
         raise ValueError(f"size must be one of {sorted(SIZES)}")
     if not Path(weights).is_file():
         raise FileNotFoundError(weights)
+    if k is not None and (not isinstance(k, int) or isinstance(k, bool) or k <= 0):
+        raise ValueError("k must be a positive integer")
     from deimv2.engine.core import YAMLConfig
 
     if queries is not None and queries not in {25, 300}:
@@ -155,12 +159,10 @@ def build_variant(
         selected_queries,
         model.decoder.num_denoising,
     )
-    if settings["window_size"] is not None:
-        from src.vitdet_attention import apply_window_attention
+    if variant == "topk":
+        from src.topk_pruning import install_topk_pruning
 
-        vit = model.backbone.dinov3
-        grid_size = (size // vit.patch_size, size // vit.patch_size)
-        apply_window_attention(vit, window_size=settings["window_size"], grid_size=grid_size)
+        install_topk_pruning(model.backbone.dinov3, 512 if k is None else k, router_mode)
     checkpointing = settings["checkpointing"]
     if checkpointing:
         _install_checkpointing(model.backbone.dinov3, selected_backend)

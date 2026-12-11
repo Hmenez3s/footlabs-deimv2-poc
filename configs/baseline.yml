@@ -8,7 +8,6 @@ poc:
   precision: fp32
   backend: default
   checkpointing: false
-  window_size: null
 DEIMTransformer:
   num_queries: 300
 

@@ -1,4 +1,1 @@
 __include__: [level1.yml]
-
-poc:
-  window_size: 16

@@ -13,7 +13,6 @@ VARIANTS = [
     {"variant": "baseline", "preset": "baseline", "precision": "fp32", "backend": "default", "queries": 300},
     {"variant": "level1", "preset": "level1", "precision": "bf16", "backend": "efficient", "queries": 300},
     {"variant": "level1", "preset": "level1", "precision": "bf16", "backend": "efficient", "queries": 25},
-    {"variant": "level2", "preset": "level2", "precision": "bf16", "backend": "efficient", "queries": 25},
 ]
 MEMORY_LIMIT_BYTES = 11_000_000_000
 GIB = 1024 ** 3
