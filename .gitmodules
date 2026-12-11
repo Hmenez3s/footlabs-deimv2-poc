@@ -1,0 +1,3 @@
+[submodule "deimv2"]
+	path = deimv2
+	url = https://github.com/Intellindust-AI-Lab/DEIMv2.git
