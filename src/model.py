@@ -146,6 +146,8 @@ def build_variant(
         raise ValueError("backend must be default, efficient, or flash")
 
     model = config.model
+    if model.decoder.learn_query_content:
+        raise ValueError("Expected encoder top-k queries without a learned query embedding")
     _load_checkpoint(model, Path(weights))
     logging.getLogger(__name__).info(
         "%s: %d matching queries; %d training denoising queries",
@@ -156,7 +158,9 @@ def build_variant(
     if settings["window_size"] is not None:
         from src.vitdet_attention import apply_window_attention
 
-        apply_window_attention(model.backbone.dinov3, window_size=settings["window_size"])
+        vit = model.backbone.dinov3
+        grid_size = (size // vit.patch_size, size // vit.patch_size)
+        apply_window_attention(vit, window_size=settings["window_size"], grid_size=grid_size)
     checkpointing = settings["checkpointing"]
     if checkpointing:
         _install_checkpointing(model.backbone.dinov3, selected_backend)
