@@ -28,6 +28,7 @@ def arguments():
     parser.add_argument("--config", type=Path, default=ROOT / "configs/exp_a.yml")
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--microbatch-size", type=int)
+    parser.add_argument("--workers", type=int, help="Override data-loader workers without changing checkpoint identity")
     parser.add_argument("--gpu-name", choices=("RTX 3060", "RTX 5070 Ti"), default="RTX 3060")
     return parser.parse_args()
 
@@ -191,6 +192,9 @@ def main():
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     config["batch_size"] = args.batch_size or config["batch_size"]
     config["microbatch_size"] = args.microbatch_size or config["microbatch_size"]
+    workers = config["workers"] if args.workers is None else args.workers
+    if workers < 0:
+        raise ValueError("Data-loader workers must be nonnegative")
     if config["size"] != 1024 or config["queries"] != 25:
         raise ValueError("Stage-1 runs require size 1024 and 25 queries")
     if config["batch_size"] < 1 or config["microbatch_size"] < 1:
@@ -273,7 +277,7 @@ def main():
 
     progress_path = args.output / "progress.json"
     for epoch in range(start_epoch, config["epochs"]):
-        loader = iter(epoch_loader(dataset, "train", size=config["size"], batch_size=config["microbatch_size"], workers=config["workers"],
+        loader = iter(epoch_loader(dataset, "train", size=config["size"], batch_size=config["microbatch_size"], workers=workers,
                                    seed=config["seed"], epoch=epoch, start_index=start_index if epoch == start_epoch else 0))
         while True:
             fetch_started = time.perf_counter()
