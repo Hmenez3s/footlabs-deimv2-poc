@@ -259,6 +259,7 @@ def main() -> None:
     parser.add_argument("--masks-out", type=Path, default=Path("outputs/exp_a_masks"))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--gpu-name", choices=("RTX 3060", "RTX 5070 Ti"), default="RTX 3060")
     parser.add_argument("--runs", nargs="+", choices=("dense", "k1024", "k512"))
     parser.add_argument("--mask-index", type=int, action="append")
     args = parser.parse_args()
@@ -280,8 +281,11 @@ def main() -> None:
     spec = resolve_dataset(args.dataset)
     if len(set(mask_indices)) != len(mask_indices) or any(index < 0 or index >= len(spec.val) for index in mask_indices):
         parser.error("Mask indices must be unique validation-frame indices")
-    if torch.cuda.device_count() != 1 or "RTX 3060" not in torch.cuda.get_device_name(0):
-        raise RuntimeError("Expose only the RTX 3060 to CUDA")
+    if torch.cuda.device_count() != 1:
+        raise RuntimeError("Expose exactly one GPU to CUDA")
+    gpu_name = torch.cuda.get_device_name(0)
+    if args.gpu_name not in gpu_name:
+        raise RuntimeError(f"Expected one visible {args.gpu_name}, found {gpu_name}")
     free_bytes, total_bytes = torch.cuda.mem_get_info(0)
     limit = min(11 * 1024 ** 3 - 1, free_bytes - 512 * 1024 ** 2)
     if limit <= 0:
@@ -291,7 +295,7 @@ def main() -> None:
     result: dict[str, Any] = {
         "evaluation_version": 1, "task": "stage-1-exp-a-full-eval-diagnostic", "dataset_yaml": str(args.dataset),
         "weights": str(args.weights), "weights_sha256": hashlib.sha256(args.weights.read_bytes()).hexdigest(),
-        "input_size": SIZE, "device": str(device), "torch": torch.__version__,
+        "input_size": SIZE, "device": str(device), "gpu_name": gpu_name, "torch": torch.__version__,
         "dataset": {"resolved_sha256": spec.dataset_sha256, "train_sha256": spec.train_sha256,
                     "val_sha256": spec.val_sha256, "val_frames": len(spec.val)},
         "runs": {},
