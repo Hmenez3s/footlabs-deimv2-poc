@@ -261,6 +261,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--gpu-name", choices=("RTX 3060", "RTX 5070 Ti"), default="RTX 3060")
     parser.add_argument("--runs", nargs="+", choices=("dense", "k1024", "k512"))
+    parser.add_argument("--partial-update", type=int, help="Evaluate exactly this saved update of one unfinished run")
     parser.add_argument("--mask-index", type=int, action="append")
     args = parser.parse_args()
     if args.workers < 0 or args.batch < 1:
@@ -270,6 +271,8 @@ def main() -> None:
     selected_runs = args.runs or ["dense", "k1024", "k512"]
     if len(set(selected_runs)) != len(selected_runs):
         parser.error("Duplicate run names")
+    if args.partial_update is not None and (len(selected_runs) != 1 or args.partial_update < 1):
+        parser.error("--partial-update requires one run and a positive checkpoint update")
     mask_indices = tuple(args.mask_index) if args.mask_index is not None else MASK_INDICES
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -306,22 +309,30 @@ def main() -> None:
         checkpoint_path = args.run_root / run_name / "last.pth"
         if not checkpoint_path.is_file():
             raise FileNotFoundError(checkpoint_path)
-        run_metadata_path = checkpoint_path.parent / "result.json"
-        if not run_metadata_path.is_file():
-            raise FileNotFoundError(run_metadata_path)
+        completion_path = checkpoint_path.parent / "result.json"
+        if args.partial_update is not None and completion_path.exists():
+            raise ValueError(f"Run is already complete: {run_name}")
+        run_metadata_path = completion_path if args.partial_update is None else checkpoint_path.parent / "run.json"
         run_metadata = json.loads(run_metadata_path.read_text(encoding="utf-8"))
+        checkpoint = load_checkpoint(checkpoint_path)
+        identity = run_metadata["identity"]
+        if (checkpoint.get("identity") != identity or identity["run"] != run_name or identity["size"] != SIZE
+                or identity["dataset_resolved_sha256"] != spec.dataset_sha256
+                or identity["weights_sha256"] != result["weights_sha256"]):
+            raise ValueError(f"Training receipt does not match the evaluation inputs: {run_name}")
+        if args.partial_update is None:
+            if run_metadata["status"] != "complete":
+                raise ValueError(f"Run is not complete: {run_name}")
+        else:
+            if checkpoint["updates_done"] != args.partial_update or not 0 <= checkpoint["epoch"] < identity["epochs"]:
+                raise ValueError(f"Expected an unfinished checkpoint at update {args.partial_update}: {run_name}")
+            run_metadata = {**run_metadata, "status": "partial", "updates": checkpoint["updates_done"],
+                            "epochs": checkpoint["epoch"], "totals": {"images": checkpoint["totals"]["images"]}}
         k = {"dense": None, "k1024": 1024, "k512": 512}[run_name]
         variant = build_variant("level1", SIZE, args.weights, queries=25)
         vit = variant.model.backbone.dinov3
         if k is not None:
             install_learned_topk(vit, k)
-        checkpoint = load_checkpoint(checkpoint_path)
-        identity = run_metadata["identity"]
-        if (run_metadata["status"] != "complete" or checkpoint.get("identity") != identity
-                or identity["run"] != run_name or identity["size"] != SIZE
-                or identity["dataset_resolved_sha256"] != spec.dataset_sha256
-                or identity["weights_sha256"] != result["weights_sha256"]):
-            raise ValueError(f"Training receipt does not match the evaluation inputs: {run_name}")
         variant.model.load_state_dict(checkpoint["model"], strict=True)
         variant.model.to(device).eval()
 
