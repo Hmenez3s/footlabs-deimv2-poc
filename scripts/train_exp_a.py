@@ -24,6 +24,7 @@ def arguments():
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--stop-after-update", type=int, help="Save a partial checkpoint without shortening the training schedule")
     parser.add_argument("--weights", type=Path, default=ROOT / "weights/deimv2_s_coco.safetensors")
     parser.add_argument("--config", type=Path, default=ROOT / "configs/exp_a.yml")
     parser.add_argument("--batch-size", type=int)
@@ -183,6 +184,8 @@ def train_batch(variant, routing_fn, optimizer, images, targets, epoch, step, gl
 
 def main():
     args = arguments()
+    if args.stop_after_update is not None and (args.resume or args.stop_after_update < 1):
+        raise ValueError("--stop-after-update requires a fresh run and a positive update")
     if args.output.exists() and not args.resume:
         raise FileExistsError(f"output must be a new run directory: {args.output}")
     if args.resume and not args.output.is_dir():
@@ -240,6 +243,8 @@ def main():
 
     steps_per_epoch = math.ceil(len(dataset.train) / config["batch_size"])
     total_updates = steps_per_epoch * config["epochs"]
+    if args.stop_after_update is not None and args.stop_after_update >= total_updates:
+        raise ValueError("--stop-after-update must precede the final update")
     identity = {"run": args.run, "weights_sha256": digest(args.weights), "dataset_yaml_sha256": digest(args.dataset),
                 "dataset_resolved_sha256": dataset.dataset_sha256,
                 "config_sha256": digest(args.config), "seed": config["seed"], "batch_size": config["batch_size"],
@@ -344,8 +349,11 @@ def main():
                                 "epoch_account": empty_epoch_account() if is_final_group else epoch_account,
                                 "epoch_summaries": epoch_summaries + ([epoch_summary] if is_final_group else []),
                                 "totals": totals, "rng": rng_state(), "identity": identity}
-            if updates_done % config["save_every_updates"] == 0 or is_final_group:
+            stop_requested = updates_done == args.stop_after_update
+            if updates_done % config["save_every_updates"] == 0 or is_final_group or stop_requested:
                 atomic_checkpoint(checkpoint_path, checkpoint_state)
+            if stop_requested:
+                return
             if is_final_group:
                 epoch_summaries.append(epoch_summary)
                 break
