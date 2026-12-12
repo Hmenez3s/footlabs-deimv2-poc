@@ -42,16 +42,24 @@ Comparação na **mesma RTX 5070 Ti**. A inferência usa tensores sintéticos re
 
 No treino real, a média registrada nos updates foi **6,41 img/s** (denso, 3060) e **14,34 img/s** (`K=512`, 5070 Ti). Esta última bateu a meta operacional de 14 img/s; o quociente entre as duas runs **não** mede ganho da arquitetura, porque GPU, concorrência e workers diferem.
 
-## Diagnóstico separado: K=1024 no update 128
+## Comparação pareada no update 128: K=1024 vs. K=512
 
-O checkpoint viu **4.096 imagens, sem completar a primeira época**. A avaliação usou os mesmos 6.711 frames, batch 8, BF16 e oracle desligado, na RTX 3060 (12 min 08 s). Nenhum resultado dele entra nas tabelas de qualidade após três épocas ou de eficiência na 5070 Ti.
+Ambos os checkpoints viram **4.096 imagens de treino**, sem completar a primeira época. O `K=1024` é o checkpoint original. Como o `last.pth` do `K=512` já contém o modelo final, o checkpoint intermediário foi reproduzido com os mesmos pesos iniciais, configuração, split, seed, agenda completa de treino e RTX 5070 Ti, parando no update 128. As duas avaliações usaram os mesmos 6.711 frames, batch 8, BF16, oracle desligado e a mesma RTX 3060.
 
-- **AP50: 34,90%; AP50:95: 17,40%.**
-- A score 0,50: precision **59,07%**, recall **36,47%** (2.326 de 6.378 caixas) e **0,240 FP/frame**.
-- A score 0,25: precision **25,51%**, recall **43,57%** e **1,209 FP/frame**.
-- Roteador: **4.589 de 6.246** frames positivos (73,47%) tinham ao menos um patch retido sobre uma caixa. Em média, **63,90%** dos patches que intersectavam cada caixa foram retidos. Os overlays estão em `outputs/exp_a_masks/k1024-update128/` no host `dense`.
+| Métrica | K=1024 · update 128 | K=512 · update 128 (replay) |
+|---|---:|---:|
+| AP50 | 34,90% | 25,81% |
+| AP50:95 | 17,40% | 13,30% |
+| Precision a score 0,25 | 25,51% | 15,06% |
+| Recall a score 0,25 | 43,57% | 35,12% |
+| FP/frame a score 0,25 | 1,209 | 1,882 |
+| Precision a score 0,50 | 59,07% | 56,03% |
+| Recall a score 0,50 | 36,47% | 26,59% |
+| FP/frame a score 0,50 | 0,240 | 0,198 |
+| Frames positivos com patch retido sobre uma caixa | 73,47% | 62,39% |
+| Fração média de patches de cada caixa retidos | 63,90% | 51,06% |
 
-Para comparar os três, falta completar as três épocas do `K=1024` e avaliá-lo nos mesmos 6.711 frames, na mesma GPU das outras medições.
+Com o mesmo orçamento inicial de treino, `K=1024` ficou **9,09 p.p. acima em AP50** e **9,88 p.p. acima em recall a score 0,50** (2.326 vs. 1.696 acertos em 6.378 caixas). Isso descreve o update 128, não o resultado ao fim de três épocas. Os overlays ficaram no host `dense`, fora do Git.
 
 ## Rastreabilidade
 
@@ -59,4 +67,5 @@ Para comparar os três, falta completar as três épocas do `K=1024` e avaliá-l
 - Resultado bruto no host `dense`: `outputs/exp_a_71a0ff9/evaluation.json`, SHA-256 `0801959ef45d74503030762d4fd5c921411d0cd5c33614360b63306541cfb756`.
 - SHA-256 dos checkpoints finais: denso `02d0d8c128e43179c972c533c706d0b66d03a216647244faf1a7ebc1cf038bfa`; `K=512` `a1c4c04e04a161a4ccce2e0bcee7af860607807f44c23405199a2ed2507e08ca`.
 - Validação do `K=1024` parcial com o avaliador `ceb1f4e`, `--runs k1024 --partial-update 128`: `outputs/exp_a_71a0ff9/evaluation-k1024-update128.json`, SHA-256 `c4cde9f2a95105549a1b1d50b9a71c68f386b408edba3e33a469bc170404c6d3`. SHA-256 do checkpoint: `01376162351038618dc48b1727c7c22d25f185ada2f4c406627eed21ea154789`.
+- Replay do `K=512` com o treinador `6236779`, `--stop-after-update 128`, e avaliador `ceb1f4e`, `--runs k512 --partial-update 128`: `outputs/exp_a_u128_replay/evaluation.json`, SHA-256 `262221c5fcb9bc27a044e4e53f016c3b6785d0aec533263fc287c3c1985e7b28`. SHA-256 do checkpoint: `61f7cff2bcf222ad12224c499698eecb593e654a0df0d13c17ae23a0ad557d08`.
 - Pesos, dados, JSON bruto e imagens não entram no Git.
