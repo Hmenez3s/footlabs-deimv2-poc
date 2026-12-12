@@ -9,31 +9,24 @@ O `K=512` ganhou throughput em batch 8, mas **não substitui o denso sem perda d
 - O `K=512` retém 512 patches e acrescenta 64 tokens de contexto comprimido. O oracle de treino decai a zero nos primeiros 20% dos updates. Na validação, nenhum target foi passado ao detector e o oracle ficou desligado; as anotações entraram apenas nas métricas e nos overlays.
 - O denso treinou na RTX 3060 (quatro workers no loader). O `K=512` treinou na RTX 5070 Ti (dois workers até o checkpoint 128, três dali em diante, sem mudança de batch, dados ou identidade do checkpoint). A avaliação de **ambos** rodou na mesma RTX 5070 Ti, batch 8 e quatro workers; o job levou 10 min 27 s até gravar o resultado.
 
-## Qualidade
+## Qualidade após três épocas
 
-| Métrica | Denso · 3.819 updates | K=1024 · 128 updates (parcial) | K=512 · 3.819 updates | Δ K=512 − denso |
-|---|---:|---:|---:|---:|
-| AP50 | 72,87% | 34,90% | 66,33% | −6,54 p.p. |
-| AP50:95 | 37,20% | 17,40% | 33,14% | −4,06 p.p. |
-| Precision @ score 0,25 | 69,66% | 25,51% | 64,23% | −5,43 p.p. |
-| Recall @ score 0,25 | 75,35% | 43,57% | 69,21% | −6,15 p.p. |
-| FP/frame @ score 0,25 | 0,312 | 1,209 | 0,366 | +0,054 |
-| Precision @ score 0,50 | 87,42% | 59,07% | 86,10% | −1,32 p.p. |
-| Recall @ score 0,50 | 62,95% | 36,47% | 55,05% | −7,90 p.p. |
-| FP/frame @ score 0,50 | 0,086 | 0,240 | 0,084 | −0,002 |
+| Métrica | Denso · 3.819 updates | K=512 · 3.819 updates | Δ K=512 − denso |
+|---|---:|---:|---:|
+| AP50 | 72,87% | 66,33% | −6,54 p.p. |
+| AP50:95 | 37,20% | 33,14% | −4,06 p.p. |
+| Precision @ score 0,25 | 69,66% | 64,23% | −5,43 p.p. |
+| Recall @ score 0,25 | 75,35% | 69,21% | −6,15 p.p. |
+| FP/frame @ score 0,25 | 0,312 | 0,366 | +0,054 |
+| Precision @ score 0,50 | 87,42% | 86,10% | −1,32 p.p. |
+| Recall @ score 0,50 | 62,95% | 55,05% | −7,90 p.p. |
+| FP/frame @ score 0,50 | 0,086 | 0,084 | −0,002 |
 
 Precision, recall e FP/frame usam matching a IoU 0,50. A score 0,50, o `K=512` acertou **3.511 de 6.378** caixas, contra **4.015** no denso: 504 acertos a menos e 11 falsos positivos a menos. Este é um resultado de uma seed e um split; não mede variância entre treinos.
 
-O `K=1024` parcial acertou **2.326 de 6.378** caixas a score 0,50. O checkpoint viu **4.096 imagens, sem completar a primeira época**. A avaliação usou os mesmos 6.711 frames, batch 8, BF16 e oracle desligado, na RTX 3060 (12 min 08 s). O resultado fica longe do denso, mas não estima o resultado de um `K=1024` treinado por três épocas. A latência dele não foi adicionada à comparação na 5070 Ti.
+### Diagnóstico do roteador K=512
 
-### Diagnóstico do roteador
-
-| Métrica, sem oracle | K=1024 · 128 updates (parcial) | K=512 |
-|---|---:|---:|
-| Frames positivos com ao menos um patch retido sobre uma caixa | 4.589 / 6.246 (73,47%) | 5.255 / 6.246 (84,13%) |
-| Fração média de patches que intersectam a caixa e foram retidos | 63,90% em 6.378 caixas | 79,20% em 6.378 caixas |
-
-Essas métricas descrevem a seleção de patches, não o recall de detecção. Os PNGs (`learned` e `zeroshot` para os frames 2.097 e 6.291) estão em `outputs/exp_a_masks/` para `K=512` e em `outputs/exp_a_masks/k1024-update128/` para o checkpoint parcial, no host `dense`.
+Sem oracle, **5.255 de 6.246** frames positivos (84,13%) tinham ao menos um patch retido sobre uma caixa. A fração média de patches que intersectam a caixa e foram retidos foi **79,20%** em 6.378 caixas. Essas métricas descrevem a seleção de patches, não o recall de detecção. Os overlays `learned` e `zeroshot` dos frames 2.097 e 6.291 estão em `outputs/exp_a_masks/` no host `dense`.
 
 ## Eficiência
 
@@ -48,6 +41,17 @@ Comparação na **mesma RTX 5070 Ti**. A inferência usa tensores sintéticos re
 | Probe de treino: pico reservado (GiB) | 4,70 | 4,45 | −0,26 GiB |
 
 No treino real, a média registrada nos updates foi **6,41 img/s** (denso, 3060) e **14,34 img/s** (`K=512`, 5070 Ti). Esta última bateu a meta operacional de 14 img/s; o quociente entre as duas runs **não** mede ganho da arquitetura, porque GPU, concorrência e workers diferem.
+
+## Diagnóstico separado: K=1024 no update 128
+
+O checkpoint viu **4.096 imagens, sem completar a primeira época**. A avaliação usou os mesmos 6.711 frames, batch 8, BF16 e oracle desligado, na RTX 3060 (12 min 08 s). Nenhum resultado dele entra nas tabelas de qualidade após três épocas ou de eficiência na 5070 Ti.
+
+- **AP50: 34,90%; AP50:95: 17,40%.**
+- A score 0,50: precision **59,07%**, recall **36,47%** (2.326 de 6.378 caixas) e **0,240 FP/frame**.
+- A score 0,25: precision **25,51%**, recall **43,57%** e **1,209 FP/frame**.
+- Roteador: **4.589 de 6.246** frames positivos (73,47%) tinham ao menos um patch retido sobre uma caixa. Em média, **63,90%** dos patches que intersectavam cada caixa foram retidos. Os overlays estão em `outputs/exp_a_masks/k1024-update128/` no host `dense`.
+
+Para comparar os três, falta completar as três épocas do `K=1024` e avaliá-lo nos mesmos 6.711 frames, na mesma GPU das outras medições.
 
 ## Rastreabilidade
 
