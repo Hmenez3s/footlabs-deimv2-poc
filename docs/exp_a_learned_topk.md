@@ -1,6 +1,6 @@
 # Exp A — Top-K aprendido no DEIMv2-S
 
-O `K=512` ganhou throughput em batch 8, mas **não substitui o denso sem perda de qualidade neste split**: AP50 caiu 6,54 pontos percentuais e recall a score 0,50 caiu 7,90 pontos. Em batch 1, a latência também piorou. O `K=1024` não integra esta comparação: ficou incompleto, com checkpoint no update 128 e sem avaliação. Nenhum experimento de Etapa 2 foi iniciado.
+O `K=512` ganhou throughput em batch 8, mas **não substitui o denso sem perda de qualidade neste split**: AP50 caiu 6,54 pontos percentuais e recall a score 0,50 caiu 7,90 pontos. Em batch 1, a latência também piorou. O `K=1024` foi avaliado separadamente no checkpoint **parcial do update 128**; não é uma terceira run completa. Nenhum experimento de Etapa 2 foi iniciado.
 
 ## Protocolo
 
@@ -11,27 +11,29 @@ O `K=512` ganhou throughput em batch 8, mas **não substitui o denso sem perda d
 
 ## Qualidade
 
-| Métrica | Denso | K=512 | Δ K=512 − denso |
-|---|---:|---:|---:|
-| AP50 | 72,87% | 66,33% | −6,54 p.p. |
-| AP50:95 | 37,20% | 33,14% | −4,06 p.p. |
-| Precision @ score 0,25 | 69,66% | 64,23% | −5,43 p.p. |
-| Recall @ score 0,25 | 75,35% | 69,21% | −6,15 p.p. |
-| FP/frame @ score 0,25 | 0,312 | 0,366 | +0,054 |
-| Precision @ score 0,50 | 87,42% | 86,10% | −1,32 p.p. |
-| Recall @ score 0,50 | 62,95% | 55,05% | −7,90 p.p. |
-| FP/frame @ score 0,50 | 0,086 | 0,084 | −0,002 |
+| Métrica | Denso · 3.819 updates | K=1024 · 128 updates (parcial) | K=512 · 3.819 updates | Δ K=512 − denso |
+|---|---:|---:|---:|---:|
+| AP50 | 72,87% | 34,90% | 66,33% | −6,54 p.p. |
+| AP50:95 | 37,20% | 17,40% | 33,14% | −4,06 p.p. |
+| Precision @ score 0,25 | 69,66% | 25,51% | 64,23% | −5,43 p.p. |
+| Recall @ score 0,25 | 75,35% | 43,57% | 69,21% | −6,15 p.p. |
+| FP/frame @ score 0,25 | 0,312 | 1,209 | 0,366 | +0,054 |
+| Precision @ score 0,50 | 87,42% | 59,07% | 86,10% | −1,32 p.p. |
+| Recall @ score 0,50 | 62,95% | 36,47% | 55,05% | −7,90 p.p. |
+| FP/frame @ score 0,50 | 0,086 | 0,240 | 0,084 | −0,002 |
 
 Precision, recall e FP/frame usam matching a IoU 0,50. A score 0,50, o `K=512` acertou **3.511 de 6.378** caixas, contra **4.015** no denso: 504 acertos a menos e 11 falsos positivos a menos. Este é um resultado de uma seed e um split; não mede variância entre treinos.
 
+O `K=1024` parcial acertou **2.326 de 6.378** caixas a score 0,50. O checkpoint viu **4.096 imagens, sem completar a primeira época**. A avaliação usou os mesmos 6.711 frames, batch 8, BF16 e oracle desligado, na RTX 3060 (12 min 08 s). O resultado fica longe do denso, mas não estima o resultado de um `K=1024` treinado por três épocas. A latência dele não foi adicionada à comparação na 5070 Ti.
+
 ### Diagnóstico do roteador
 
-| Métrica, sem oracle | K=512 |
-|---|---:|
-| Frames positivos com ao menos um patch retido sobre uma caixa | 5.255 / 6.246 (84,13%) |
-| Fração média de patches que intersectam a caixa e foram retidos | 79,20% em 6.378 caixas |
+| Métrica, sem oracle | K=1024 · 128 updates (parcial) | K=512 |
+|---|---:|---:|
+| Frames positivos com ao menos um patch retido sobre uma caixa | 4.589 / 6.246 (73,47%) | 5.255 / 6.246 (84,13%) |
+| Fração média de patches que intersectam a caixa e foram retidos | 63,90% em 6.378 caixas | 79,20% em 6.378 caixas |
 
-Essas métricas descrevem a seleção de patches, não o recall de detecção. Os quatro PNGs (`learned` e `zeroshot` para os frames 2.097 e 6.291) estão em `outputs/exp_a_masks/` no host `dense`.
+Essas métricas descrevem a seleção de patches, não o recall de detecção. Os PNGs (`learned` e `zeroshot` para os frames 2.097 e 6.291) estão em `outputs/exp_a_masks/` para `K=512` e em `outputs/exp_a_masks/k1024-update128/` para o checkpoint parcial, no host `dense`.
 
 ## Eficiência
 
@@ -52,4 +54,5 @@ No treino real, a média registrada nos updates foi **6,41 img/s** (denso, 3060)
 - Referência zero-shot preservada: `71a0ff9`. Treino denso de `244f8a4`; o `K=512` começou com o seletor de GPU de `0fd94d7` e retomou com o override de workers de `60509c4`. Avaliador: `fd9c106`.
 - Resultado bruto no host `dense`: `outputs/exp_a_71a0ff9/evaluation.json`, SHA-256 `0801959ef45d74503030762d4fd5c921411d0cd5c33614360b63306541cfb756`.
 - SHA-256 dos checkpoints finais: denso `02d0d8c128e43179c972c533c706d0b66d03a216647244faf1a7ebc1cf038bfa`; `K=512` `a1c4c04e04a161a4ccce2e0bcee7af860607807f44c23405199a2ed2507e08ca`.
+- Validação do `K=1024` parcial com o avaliador `ceb1f4e`, `--runs k1024 --partial-update 128`: `outputs/exp_a_71a0ff9/evaluation-k1024-update128.json`, SHA-256 `c4cde9f2a95105549a1b1d50b9a71c68f386b408edba3e33a469bc170404c6d3`. SHA-256 do checkpoint: `01376162351038618dc48b1727c7c22d25f185ada2f4c406627eed21ea154789`.
 - Pesos, dados, JSON bruto e imagens não entram no Git.
